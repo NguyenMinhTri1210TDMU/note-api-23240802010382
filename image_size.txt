@@ -1,0 +1,4 @@
+notes-api                                 debian        1.67GB
+notes-api                                 alpine        289MB
+notes-api                                 public-test   251MB
+ghcr.io/nguyenminhtri1210tdmu/notes-api   1.0           251MB
