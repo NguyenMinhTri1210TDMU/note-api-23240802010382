@@ -1,3 +1,4 @@
+
 const app = require('../src/app');
 const { connectDB } = require('../src/db');
 
@@ -14,13 +15,6 @@ module.exports = async (req, res) => {
   });
 
   await ready;
-
-  // Loại bỏ tiền tố /api nếu request được rewrite qua Vercel
-  if (req.url.startsWith('/api/')) {
-    req.url = req.url.replace(/^\/api/, '');
-  } else if (req.url === '/api') {
-    req.url = '/';
-  }
 
   return app(req, res);
 };
