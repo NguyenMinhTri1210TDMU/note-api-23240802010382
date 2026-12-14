@@ -1,3 +1,4 @@
+
 const { register, metricsMiddleware } = require('./metrics');
 const os = require('os');
 const mongoose = require('mongoose');
@@ -5,11 +6,43 @@ const express = require('express');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 
+const { connectDB } = require('./db');
+const { requireAuth } = require('./middleware/auth');
+
 const app = express();
 
-app.use(helmet());
+let dbConnection;
 
+// Kết nối MongoDB, tránh tạo nhiều kết nối đồng thời
+async function ensureDatabase(req, res, next) {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      dbConnection ??= connectDB(
+        process.env.MONGODB_URI,
+        1
+      ).catch((err) => {
+        dbConnection = undefined;
+        throw err;
+      });
+
+      await dbConnection;
+    }
+
+    next();
+  } catch (err) {
+    console.error('Lỗi kết nối MongoDB:', err.message);
+
+    res.status(503).json({
+      status: 'degraded',
+      db: 'down',
+      error: 'Không thể kết nối cơ sở dữ liệu'
+    });
+  }
+}
+
+app.use(helmet());
 app.use(metricsMiddleware);
+
 app.use(express.json({
   limit: '100kb'
 }));
@@ -28,7 +61,35 @@ const authLimiter = rateLimit({
 const authRouter = require('./routes/auth');
 const notesRouter = require('./routes/notes');
 
-app.use('/auth', authLimiter, authRouter);
+// Kiểm tra dữ liệu đăng nhập trước khi kết nối MongoDB
+function validateAuthRequest(req, res, next) {
+  const { email, password } = req.body ?? {};
+
+  const valid =
+    typeof email === 'string' &&
+    typeof password === 'string' &&
+    email.trim().length > 0 &&
+    email.length <= 254 &&
+    password.length >= 8 &&
+    password.length <= 128;
+
+  if (!valid) {
+    return res.status(400).json({
+      error: 'Thông tin đăng nhập không hợp lệ'
+    });
+  }
+
+  next();
+}
+
+// AUTH: Rate limit -> Validate -> MongoDB -> Auth Router
+app.use(
+  '/auth',
+  authLimiter,
+  validateAuthRequest,
+  ensureDatabase,
+  authRouter
+);
 
 // API kiểm tra thông tin máy chủ
 app.get('/', (req, res) => {
@@ -45,7 +106,7 @@ app.get('/', (req, res) => {
   });
 });
 
-// Health check: kiểm tra trạng thái MongoDB
+// Health check: không phụ thuộc middleware kết nối DB
 app.get('/health', (req, res) => {
   const dbUp = mongoose.connection.readyState === 1;
 
@@ -57,9 +118,16 @@ app.get('/health', (req, res) => {
   });
 });
 
-// API ghi chú
-app.use('/notes', notesRouter);
-// Prometheus metrics – chỉ bật khi được cấu hình
+// NOTES: Xác thực JWT trước -> MongoDB -> Notes Router
+// requireAuth trong notesRouter vẫn được giữ nguyên.
+app.use(
+  '/notes',
+  requireAuth,
+  ensureDatabase,
+  notesRouter
+);
+
+// Prometheus metrics
 if (process.env.ENABLE_METRICS === 'true') {
   app.get('/metrics', async (req, res) => {
     res.set('Content-Type', register.contentType);
