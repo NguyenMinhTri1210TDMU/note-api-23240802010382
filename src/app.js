@@ -1,4 +1,6 @@
+const { register, metricsMiddleware } = require('./metrics');
 const os = require('os');
+const mongoose = require('mongoose');
 const express = require('express');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
@@ -7,6 +9,7 @@ const app = express();
 
 app.use(helmet());
 
+app.use(metricsMiddleware);
 app.use(express.json({
   limit: '100kb'
 }));
@@ -42,9 +45,27 @@ app.get('/', (req, res) => {
   });
 });
 
-// Tạm thời mount notes router.
-// Bước tiếp theo sẽ thêm xác thực và lọc owner.
+// Health check: kiểm tra trạng thái MongoDB
+app.get('/health', (req, res) => {
+  const dbUp = mongoose.connection.readyState === 1;
+
+  res.status(dbUp ? 200 : 503).json({
+    status: dbUp ? 'ok' : 'degraded',
+    db: dbUp ? 'up' : 'down',
+    uptimeSec: Math.round(process.uptime()),
+    version: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || 'local'
+  });
+});
+
+// API ghi chú
 app.use('/notes', notesRouter);
+// Prometheus metrics – chỉ bật khi được cấu hình
+if (process.env.ENABLE_METRICS === 'true') {
+  app.get('/metrics', async (req, res) => {
+    res.set('Content-Type', register.contentType);
+    res.end(await register.metrics());
+  });
+}
 
 // Middleware xử lý lỗi
 app.use((err, req, res, next) => {
