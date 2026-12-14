@@ -61,7 +61,7 @@ const authLimiter = rateLimit({
 const authRouter = require('./routes/auth');
 const notesRouter = require('./routes/notes');
 
-// Kiểm tra dữ liệu đăng nhập trước khi kết nối MongoDB
+// Kiểm tra dữ liệu đăng nhập và đăng ký trước khi kết nối MongoDB
 function validateAuthRequest(req, res, next) {
   const { email, password } = req.body ?? {};
 
@@ -106,7 +106,7 @@ app.get('/', (req, res) => {
   });
 });
 
-// Health check: không phụ thuộc middleware kết nối DB
+// Health check: chủ động kiểm tra kết nối MongoDB
 app.get('/health', ensureDatabase, (req, res) => {
   const dbUp = mongoose.connection.readyState === 1;
 
@@ -119,7 +119,7 @@ app.get('/health', ensureDatabase, (req, res) => {
 });
 
 // NOTES: Xác thực JWT trước -> MongoDB -> Notes Router
-// requireAuth trong notesRouter vẫn được giữ nguyên.
+// notesRouter vẫn giữ requireAuth bên trong như hiện tại.
 app.use(
   '/notes',
   requireAuth,
