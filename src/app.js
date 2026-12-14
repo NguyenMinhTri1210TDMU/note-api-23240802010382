@@ -107,7 +107,7 @@ app.get('/', (req, res) => {
 });
 
 // Health check: không phụ thuộc middleware kết nối DB
-app.get('/health', (req, res) => {
+app.get('/health', ensureDatabase, (req, res) => {
   const dbUp = mongoose.connection.readyState === 1;
 
   res.status(dbUp ? 200 : 503).json({
